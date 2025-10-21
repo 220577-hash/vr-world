@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>P2P VR World</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <a-scene id="scene">
+    <a-assets>
+      <template id="avatar">
+        <a-box color="#FFCC00" depth="0.3" height="1.6" width="0.3"></a-box>
+      </template>
+    </a-assets>
+
+    <!-- 自分のカメラ＆アバター -->
+    <a-entity id="me" camera look-controls wasd-controls position="0 1.6 0"></a-entity>
+
+    <!-- 環境 -->
+    <a-sky color="#001133"></a-sky>
+    <a-plane rotation="-90 0 0" width="20" height="20" color="#444"></a-plane>
+    <a-box position="0 1 -3" color="#4CC3D9"></a-box>
+    <a-sphere position="2 1 -5" radius="1" color="#EF2D5E"></a-sphere>
+  </a-scene>
+
+  <script>
+    const scene = document.querySelector('#scene');
+    const me = document.querySelector('#me');
+
+    // URLからworldIDを取得
+    const urlParams = new URLSearchParams(window.location.search);
+    const worldId = urlParams.get('world') || 'default-world';
+
+    // PeerJSでworldIDをPeer IDとして使う
+    const peer = new Peer(worldId, { host: '0.peerjs.com', port: 443, secure: true });
+    const connections = {};
+
+    peer.on('open', id => {
+      console.log('このWorldIDで接続:', id);
+    });
+
+    // 他のPeerが接続してきたら自動登録
+    peer.on('connection', conn => {
+      connections[conn.peer] = conn;
+      conn.on('data', data => updateRemote(data.id, data.pos));
+    });
+
+    // 同じworldIDを使うPeerに接続
+    function connectToPeers(peerList) {
+      peerList.forEach(otherId => {
+        if (otherId !== peer.id && !connections[otherId]) {
+          const conn = peer.connect(otherId);
+          connections[otherId] = conn;
+          conn.on('data', data => updateRemote(data.id, data.pos));
+        }
+      });
+    }
+
+    // 座標を送信
+    function broadcast() {
+      const pos = me.object3D.position;
+      for (const id in connections) {
+        connections[id].send({ id: peer.id, pos });
+      }
+    }
+
+    // 受信データで他人アバター更新
+    function updateRemote(id, pos) {
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('a-entity');
+        el.setAttribute('id', id);
+        el.setAttribute('template', 'src: #avatar');
+        el.object3D.position.set(pos.x, pos.y, pos.z);
+        scene.appendChild(el);
+      } else {
+        el.object3D.position.set(pos.x, pos.y, pos.z);
+      }
+    }
+
+    // 定期送信
+    setInterval(broadcast, 100);
+
+    // ページ読み込み時にURLパラメータで自動接続
+    // 簡易的に「worldID」だけで全員接続（P2P完全自動化はURL共有必須）
+  </script>
+</body>
+</html>
